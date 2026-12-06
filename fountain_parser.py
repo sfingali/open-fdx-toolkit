@@ -45,7 +45,7 @@ _SLUG_RE = re.compile(
     r"^(INT\.?/?EXT\.?|EXT\.?|INT\.?|I/?E\.?)\s+(.+?)\s*$",
     re.IGNORECASE,
 )
-_SCENE_NUM_RE = re.compile(r"#(\d+)#\s*$")
+_SCENE_NUM_RE = re.compile(r"#([A-Za-z0-9.-]+)#\s*$")
 _TITLE_KEY_RE = re.compile(r"^([^:]+):\s*(.*)$", re.DOTALL)
 _NOTE_RE = re.compile(r"^\[\[(.*)\]\]\s*$", re.DOTALL)
 _PAGE_BREAK_RE = re.compile(r"^={3,}\s*$")
@@ -151,9 +151,7 @@ def _is_character_candidate(text: str) -> bool:
         return False
     if not name.isupper():
         return False
-    if not any(c.isalpha() for c in name):
-        return False
-    return True
+    return any(c.isalpha() for c in name)
 
 
 def _is_parenthetical(text: str) -> bool:
@@ -181,9 +179,7 @@ def _is_dialogue_like(text: str) -> bool:
     if _PAGE_BREAK_RE.fullmatch(s):
         return False
     slug_candidate = _SCENE_NUM_RE.sub("", s).rstrip()
-    if _SLUG_RE.match(slug_candidate):
-        return False
-    return True
+    return not _SLUG_RE.match(slug_candidate)
 
 
 def _classify_paragraph(

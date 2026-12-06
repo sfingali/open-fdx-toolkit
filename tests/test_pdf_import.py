@@ -8,11 +8,10 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pdf_import import (
+    LayoutLine,
     _detect_margins,
     _is_initials_name,
     _strip_contd,
-    LayoutLine,
-    extract_layout_lines,
     parse_pdf,
 )
 
@@ -78,11 +77,13 @@ class TestSampleGroundTruth:
         if not os.path.exists(SAMPLE_PDF) or not os.path.exists(SAMPLE_FDX):
             pytest.skip("ground-truth files not available")
         import re
+
         from fdx_parser import parse_file
 
         scenes = parse_pdf(SAMPLE_PDF)
         fdx = parse_file(SAMPLE_FDX)
-        norm = lambda c: re.sub(r"\s+", " ", re.sub(r"\(?\s*(?:cont'?d|contd)\s*\)?", "", c, flags=re.I)).strip()
+        def norm(c):
+            return re.sub(r"\s+", " ", re.sub(r"\(?\s*(?:cont'?d|contd)\s*\)?", "", c, flags=re.IGNORECASE)).strip()
         pdf_chars = {norm(c) for s in scenes for c in s.characters}
         fdx_chars = {norm(c) for s in fdx for c in s.characters}
         # Identical after stripping pagination (CONT'D) artifacts — the PDF
@@ -187,3 +188,51 @@ class TestPrintedSceneNumbers:
                  LayoutLine("EXT. B - NIGHT", 108, 1, 160), LayoutLine("Two.", 108, 1, 184)]
         assert [(s.scene_number, s.scene_number_source)
                 for s in parse_layout_lines(lines)] == [("1", "auto"), ("2", "auto")]
+
+
+class TestMultiLineDialogue:
+    def test_multiline_dialogue_keeps_pending_character(self):
+        from pdf_import import parse_layout_lines
+
+        lines = [
+            LayoutLine("INT. HOUSE - DAY", 89.0, 1, 80.0),
+            LayoutLine("Action line one.", 89.0, 1, 100.0),
+            LayoutLine("Action line two.", 89.0, 1, 114.0),
+            LayoutLine("BEN", 269.0, 1, 140.0),
+            LayoutLine("First line of dialogue,", 183.0, 1, 154.0),
+            LayoutLine("second line of dialogue,", 183.0, 1, 168.0),
+            LayoutLine("(beat)", 210.0, 1, 182.0),
+            LayoutLine("ALL CAPS THIRD LINE!", 183.0, 1, 196.0),
+            LayoutLine("Ben sits back down.", 89.0, 1, 220.0),
+            LayoutLine("BOOK COVER TITLE", 183.0, 1, 240.0),
+        ]
+        scenes = parse_layout_lines(lines)
+        assert len(scenes) == 1
+        types_texts = [(p.type, p.text) for p in scenes[0].paragraphs]
+        assert types_texts == [
+            ("Action", "Action line one."),
+            ("Action", "Action line two."),
+            ("Character", "BEN"),
+            ("Dialogue", "First line of dialogue,"),
+            ("Dialogue", "second line of dialogue,"),
+            ("Parenthetical", "(beat)"),
+            ("Dialogue", "ALL CAPS THIRD LINE!"),
+            ("Action", "Ben sits back down."),
+            ("Center", "BOOK COVER TITLE"),
+        ]
+
+    def test_transition_and_center_clear_pending_character(self):
+        from pdf_import import parse_layout_lines
+
+        lines = [
+            LayoutLine("INT. HOUSE - DAY", 89.0, 1, 80.0),
+            LayoutLine("Action.", 89.0, 1, 100.0),
+            LayoutLine("Action two.", 89.0, 1, 114.0),
+            LayoutLine("BEN", 269.0, 1, 140.0),
+            LayoutLine("Line one.", 183.0, 1, 154.0),
+            LayoutLine("CUT TO:", 420.0, 1, 180.0),
+            LayoutLine("TITLE CARD", 183.0, 1, 200.0),
+        ]
+        scenes = parse_layout_lines(lines)
+        types_texts = [(p.type, p.text) for p in scenes[0].paragraphs]
+        assert types_texts[-2:] == [("Transition", "CUT TO:"), ("Center", "TITLE CARD")]

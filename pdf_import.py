@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from fdx_parser import (
     ParsedParagraph,
@@ -34,7 +34,7 @@ from fdx_parser import (
     _parse_slugline,
 )
 
-__all__ = ["parse_pdf", "extract_layout_lines"]
+__all__ = ["extract_layout_lines", "parse_pdf"]
 
 _SLUG_RE = re.compile(
     r"^(INT\.?/?EXT\.?|EXT\.?|INT\.?|I/?E\.?)\s+",
@@ -50,11 +50,11 @@ _PAGE_NUM_RE = re.compile(r"^\d+\.?\s*$")
 # A printed scene number: 12, 12A, 12AB, A12. Numbered scripts print it in
 # both margins of the heading line.
 _SCENE_NUM = r"(?:\d+[A-Z]{0,3}?|[A-Z]{1,2}\d+[A-Z]{0,2}?)"
-_SCENE_NUM_RE = re.compile(r"^%s$" % _SCENE_NUM)
+_SCENE_NUM_RE = re.compile(rf"^{_SCENE_NUM}$")
 # The number may share the heading's text line, with or without a space
 # ("12  INT. HOUSE - DAY  12", or "12INT. HOUSE - DAY12" when spans join).
 _LEAD_NUM_RE = re.compile(
-    r"^(%s)\s*(?=(?:INT\.?/?EXT|EXT|INT|I/?E)\b)" % _SCENE_NUM, re.IGNORECASE)
+    rf"^({_SCENE_NUM})\s*(?=(?:INT\.?/?EXT|EXT|INT|I/?E)\b)", re.IGNORECASE)
 _PAREN_RE = re.compile(r"^\(.*\)$")
 
 
@@ -122,7 +122,7 @@ def _attach_scene_numbers(lines: list[LayoutLine]) -> list[LayoutLine]:
             out.append(LayoutLine(rest, line.x0, line.page, line.y, num))
         else:
             out.append(line)
-    headings = [l for l in out if _SLUG_RE.match(l.text.strip())]
+    headings = [ln for ln in out if _SLUG_RE.match(ln.text.strip())]
     kept: list[LayoutLine] = []
     for line in out:
         s = line.text.strip()
@@ -144,7 +144,7 @@ def _detect_margins(lines: list[LayoutLine]) -> tuple[float, float, float]:
     dialogue (indented), and character cues (most indented). We take the
     three most common positions, ordered left to right.
     """
-    counts = Counter(round(l.x0) for l in lines)
+    counts = Counter(round(ln.x0) for ln in lines)
     top = [x for x, _ in counts.most_common(3)]
     top.sort()
     if len(top) == 1:
@@ -235,7 +235,8 @@ def _classify_line(
             # centered element (e.g. "ON BEN", "THE END").
             return ("Center", s)
 
-    if line.x0 >= dialogue_x:
+    dialogue_margin = dialogue_x - 5 if (dialogue_x - action_x) > 10 else dialogue_x
+    if line.x0 >= dialogue_margin:
         # Dialogue is only valid after a character cue. All-caps lines at the
         # dialogue band without a preceding cue are centered insert text
         # (book covers, titles, gravestones) — render as Center.
@@ -344,8 +345,6 @@ def parse_layout_lines(lines: list[LayoutLine]) -> list[ParsedScene]:
             if text not in current.characters:
                 current.characters.append(text)
         elif ptype == "Dialogue":
-            if pending_character is not None:
-                pending_character = None
             current.paragraphs.append(ParsedParagraph(type="Dialogue", text=text))
             current.body_lines.append(text)
         elif ptype == "Parenthetical":
@@ -354,9 +353,11 @@ def parse_layout_lines(lines: list[LayoutLine]) -> list[ParsedScene]:
         elif ptype == "Center":
             current.paragraphs.append(ParsedParagraph(type="Center", text=text))
             current.body_lines.append(text)
+            pending_character = None
         elif ptype == "Transition":
             current.paragraphs.append(ParsedParagraph(type="Transition", text=text))
             current.body_lines.append(text)
+            pending_character = None
         else:  # Action
             current.paragraphs.append(ParsedParagraph(type="Action", text=text))
             current.body_lines.append(text)

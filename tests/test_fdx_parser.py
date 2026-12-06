@@ -1,6 +1,6 @@
 """Tests for open-fdx-parser."""
 
-from fdx_parser import parse_fdx, _parse_slugline, _detect_narrative
+from fdx_parser import _detect_narrative, _parse_slugline, parse_fdx
 
 
 class TestSluglineParsing:
@@ -164,6 +164,7 @@ class TestParseFdx:
 
     def test_real_numbered_script_keeps_its_numbers(self):
         from pathlib import Path
+
         from fdx_parser import parse_file
         scenes = parse_file(Path(__file__).parent / "fixtures" / "sample-fd.fdx")
         numbered = [s for s in scenes if s.scene_number_source == "script"]
@@ -188,10 +189,63 @@ class TestParseFdx:
         assert d["location"] == "BAR"
         assert d["time_of_day"] == "NIGHT"
 
+    def test_empty_character_cue_skipped(self):
+        fdx = """<?xml version="1.0"?>
+<FinalDraft>
+  <Content>
+    <Paragraph Type="Scene Heading" Number="1">
+      <Text>INT. ROOM - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Character"><Text/></Paragraph>
+    <Paragraph Type="Character"><Text>   </Text></Paragraph>
+    <Paragraph Type="Character"><Text>BEN</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Hi.</Text></Paragraph>
+  </Content>
+</FinalDraft>"""
+        scenes = parse_fdx(fdx)
+        assert scenes[0].characters == ["BEN"]
+        assert "" not in scenes[0].characters
+        assert [p.text for p in scenes[0].paragraphs if p.type == "Character"] == ["BEN"]
+
+    def test_dual_dialogue_skips_empty_outer_character(self):
+        from pathlib import Path
+
+        from fdx_parser import parse_file
+
+        scenes = parse_file(Path(__file__).parent / "fixtures" / "sample.fdx")
+        assert all("" not in s.characters for s in scenes)
+        scene_3 = scenes[2]
+        assert scene_3.has_dual_dialogue is True
+        assert scene_3.characters == ["ALEX", "CLAIRE"]
+        assert len(scene_3.dual_dialogue_pairs) == 1
+        assert scene_3.dual_dialogue_pairs[0].character_a == "ALEX"
+        assert scene_3.dual_dialogue_pairs[0].character_b == "CLAIRE"
+
+    def test_character_order_is_deterministic(self):
+        fdx = """<?xml version="1.0"?>
+<FinalDraft>
+  <Content>
+    <Paragraph Type="Scene Heading" Number="1">
+      <Text>INT. ROOM - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Character"><Text>ZARA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>One.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>AMY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Two.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>BOB</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Three.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ZARA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Four.</Text></Paragraph>
+  </Content>
+</FinalDraft>"""
+        scenes = parse_fdx(fdx)
+        assert scenes[0].characters == ["ZARA", "AMY", "BOB"]
+
 class TestFixtureFiles:
     def test_parse_sample_01(self):
-        from fdx_parser import parse_fdx
         import os
+
+        from fdx_parser import parse_fdx
         path = os.path.join(os.path.dirname(__file__), "fixtures", "sample-01.fdx")
         with open(path) as f:
             scenes = parse_fdx(f.read())
@@ -205,24 +259,27 @@ class TestFixtureFiles:
         assert "Action" in all_types
 
     def test_parse_sample_02(self):
-        from fdx_parser import parse_fdx
         import os
+
+        from fdx_parser import parse_fdx
         path = os.path.join(os.path.dirname(__file__), "fixtures", "sample-02.fdx")
         with open(path) as f:
             scenes = parse_fdx(f.read())
         assert len(scenes) > 0
 
     def test_parse_sample_03(self):
-        from fdx_parser import parse_fdx
         import os
+
+        from fdx_parser import parse_fdx
         path = os.path.join(os.path.dirname(__file__), "fixtures", "sample-03.fdx")
         with open(path) as f:
             scenes = parse_fdx(f.read())
         assert len(scenes) > 0
 
     def test_all_samples_parse_without_error(self):
-        from fdx_parser import parse_fdx
         import os
+
+        from fdx_parser import parse_fdx
         fixtures_dir = os.path.join(os.path.dirname(__file__), "fixtures")
         count = 0
         for fname in sorted(os.listdir(fixtures_dir)):

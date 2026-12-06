@@ -4,7 +4,6 @@ Uses the sample script ground-truth files when available; otherwise falls back t
 small synthetic script so the suite runs anywhere.
 """
 
-import io
 import os
 import sys
 
@@ -12,10 +11,10 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from fdx_builder import FDXDocument, scene_from_parsed
-from fdx_parser import parse_file, parse_fdx
 from fadein_builder import build_fadein
 from fadein_parser import parse_fadein_bytes
+from fdx_builder import FDXDocument, scene_from_parsed
+from fdx_parser import parse_fdx, parse_file
 from fountain_builder import build_fountain
 from fountain_parser import parse_fountain
 from txt_import import parse_plain_text

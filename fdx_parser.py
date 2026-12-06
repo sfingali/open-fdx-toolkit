@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 __version__ = "0.1.0"
-__all__ = ["ParsedScene", "ParsedParagraph", "ScriptNote", "DualDialoguePair", "parse_file", "parse_fdx"]
+__all__ = ["DualDialoguePair", "ParsedParagraph", "ParsedScene", "ScriptNote", "parse_fdx", "parse_file"]
 
 
 @dataclass
@@ -233,7 +233,8 @@ def _collect_dual_dialogue_pairs(dual: ET.Element) -> list[DualDialoguePair]:
         dd_type = dd_para.get("Type", "")
         dd_text = "".join(t.text or "" for t in dd_para.findall("Text")).strip()
         if dd_type == "Character":
-            chars.append(dd_text)
+            if dd_text:
+                chars.append(dd_text)
         elif dd_type == "Dialogue":
             dialogue.append(dd_text)
 
@@ -263,8 +264,9 @@ def parse_fdx(text: str) -> list[ParsedScene]:
     Returns:
         List of ParsedScene dataclasses, one per scene, in script order.
     """
-    if "<!DOCTYPE" in text.upper():
-        raise ValueError("FDX XML containing a DOCTYPE is not allowed for security reasons")
+    upper_text = text.upper()
+    if "<!DOCTYPE" in upper_text or "<!ENTITY" in upper_text:
+        raise ValueError("FDX XML containing DOCTYPE or ENTITY declarations is not allowed for security reasons")
     root = ET.fromstring(text)
     content = root.find("Content")
     if content is None:
@@ -330,7 +332,7 @@ def parse_fdx(text: str) -> list[ParsedScene]:
                     set_name=parsed["set_name"],
                     time_of_day=parsed["time_of_day"],
                     body_lines=current_body.copy(),
-                    characters=list(set(current_chars)),
+                    characters=list(dict.fromkeys(current_chars)),
                     paragraphs=current_paragraphs.copy(),
                     page_eighths=current_page_eighths,
                     has_dual_dialogue=has_dual,
@@ -376,14 +378,21 @@ def parse_fdx(text: str) -> list[ParsedScene]:
                         ).strip()
 
         elif ptype == "Character":
-            current_chars.append(text)
-            current_body.append(text)
-            current_paragraphs.append(pp)
+            if text:
+                current_chars.append(text)
+                current_body.append(text)
+                current_paragraphs.append(pp)
             # Walk DualDialogue children if present
             dual = para.find("DualDialogue")
             if dual is not None:
                 has_dual = True
-                current_dual_pairs.extend(_collect_dual_dialogue_pairs(dual))
+                pairs = _collect_dual_dialogue_pairs(dual)
+                current_dual_pairs.extend(pairs)
+                for pair in pairs:
+                    if pair.character_a.strip():
+                        current_chars.append(pair.character_a.strip())
+                    if pair.character_b.strip():
+                        current_chars.append(pair.character_b.strip())
 
         elif ptype == "Dialogue":
             current_body.append(text)
@@ -404,7 +413,13 @@ def parse_fdx(text: str) -> list[ParsedScene]:
                 dual = para.find("DualDialogue")
                 if dual is not None:
                     has_dual = True
-                    current_dual_pairs.extend(_collect_dual_dialogue_pairs(dual))
+                    pairs = _collect_dual_dialogue_pairs(dual)
+                    current_dual_pairs.extend(pairs)
+                    for pair in pairs:
+                        if pair.character_a.strip():
+                            current_chars.append(pair.character_a.strip())
+                        if pair.character_b.strip():
+                            current_chars.append(pair.character_b.strip())
 
     # Save final scene
     if current_slugline is not None:
@@ -419,7 +434,7 @@ def parse_fdx(text: str) -> list[ParsedScene]:
             set_name=parsed["set_name"],
             time_of_day=parsed["time_of_day"],
             body_lines=current_body.copy(),
-            characters=list(set(current_chars)),
+            characters=list(dict.fromkeys(current_chars)),
             paragraphs=current_paragraphs.copy(),
             page_eighths=current_page_eighths,
             has_dual_dialogue=has_dual,

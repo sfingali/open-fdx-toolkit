@@ -102,7 +102,7 @@ point it at one, via environment variables:
 
 ```
 SAMPLE_FDX=/path/to/draft.fdx SAMPLE_PDF=/path/to/draft.pdf \
-SAMPLE_FOUNTAIN=/path/to/draft.fountain python -m pytest tests/ -q
+SAMPLE_FOUNTAIN=/path/to/draft.fountain SAMPLE_FADEIN=/path/to/sample.fadein python -m pytest tests/ -q
 ```
 
 Those tests skip when the variables are unset, so the suite passes on a clean

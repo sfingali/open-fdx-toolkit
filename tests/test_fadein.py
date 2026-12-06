@@ -2,8 +2,8 @@
 
 import io
 import os
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 import pytest
 
@@ -11,7 +11,7 @@ from fadein_builder import build_fadein
 from fadein_parser import parse_fadein_bytes
 from fdx_parser import ParsedParagraph, ParsedScene, parse_file
 
-SAMPLE_FADEIN = "/opt/data/home/projects/rsdoiel-fdx/testdata/sample-01.fadein"
+SAMPLE_FADEIN = os.environ.get("SAMPLE_FADEIN", "")
 SAMPLE_FDX = os.environ.get("SAMPLE_FDX", "")
 
 
@@ -25,11 +25,24 @@ def _scene(number, slugline, paragraphs):
 
 
 class TestParseFadeIn:
-    def test_parse_real_sample_01(self):
-        if not os.path.exists(SAMPLE_FADEIN):
-            pytest.skip("sample-01.fadein not available")
-        with open(SAMPLE_FADEIN, "rb") as f:
-            scenes = parse_fadein_bytes(f.read())
+    def test_parse_real_sample_01(self, tmp_path):
+        if SAMPLE_FADEIN and os.path.exists(SAMPLE_FADEIN):
+            with open(SAMPLE_FADEIN, "rb") as f:
+                data = f.read()
+        else:
+            fixture_path = tmp_path / "sample-01.fadein"
+            fixture_path.write_bytes(
+                _fadein_with_paras(
+                    '<para><style basestylename="Scene Heading"/><text>EXT. LIBRARY - DAY</text></para>'
+                    '<para><style basestylename="Action"/><text>A programmer works outside.</text></para>'
+                    '<para><style basestylename="Character"/><text>PROGRAMMER</text></para>'
+                    '<para><style basestylename="Parenthetical"/><text>excited</text></para>'
+                    '<para><style basestylename="Dialogue"/><text>It works!</text></para>'
+                    '<para><style basestylename="Transition"/><text>FADE TO BLACK.</text></para>'
+                )
+            )
+            data = fixture_path.read_bytes()
+        scenes = parse_fadein_bytes(data)
 
         assert len(scenes) == 1
         scene = scenes[0]
@@ -254,3 +267,39 @@ class TestNumberAttribute:
             '<text>INT. A - DAY #99#</text></para>')
         scenes = parse_fadein_bytes(data)
         assert scenes[0].scene_number == "7" and scenes[0].slugline == "INT. A - DAY"
+
+
+class TestSecurityGuards:
+    def test_rejects_doctype_declaration(self):
+        doc = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<!DOCTYPE document [<!ENTITY xxe "boom">]>'
+            '<document><paragraphs/></document>'
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("document.xml", doc)
+        with pytest.raises(ValueError, match=r"DOCTYPE|ENTITY"):
+            parse_fadein_bytes(buf.getvalue())
+
+    def test_rejects_entity_declaration(self):
+        doc = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<!ENTITY secret "leak">'
+            '<document><paragraphs/></document>'
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("document.xml", doc)
+        with pytest.raises(ValueError, match=r"DOCTYPE|ENTITY"):
+            parse_fadein_bytes(buf.getvalue())
+
+    def test_rejects_oversized_uncompressed_zip(self, monkeypatch):
+        import fadein_parser
+
+        data = _fadein_with_paras(
+            '<para><style basestylename="Scene Heading"/><text>INT. ROOM - DAY</text></para>'
+        )
+        monkeypatch.setattr(fadein_parser, "MAX_UNCOMPRESSED_SIZE", 32)
+        with pytest.raises(ValueError, match="exceeds"):
+            parse_fadein_bytes(data)

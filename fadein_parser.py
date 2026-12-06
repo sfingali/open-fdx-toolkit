@@ -16,18 +16,19 @@ from __future__ import annotations
 
 import io
 import re
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 from fdx_parser import (
     ParsedParagraph,
     ParsedScene,
-    ScriptNote,
     _detect_narrative,
     _parse_slugline,
 )
 
-__all__ = ["parse_fadein_bytes"]
+__all__ = ["MAX_UNCOMPRESSED_SIZE", "parse_fadein_bytes"]
+
+MAX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # 50 MiB uncompressed XML cap
 
 # Trailing Fade In scene-number convention: "SLUGLINE #N#".
 _SCENE_NUMBER_RE = re.compile(
@@ -131,7 +132,20 @@ def parse_fadein_bytes(data: bytes) -> list[ParsedScene]:
                 (name for name in names if name.lower().endswith(".xml")),
                 names[0],
             )
-        xml_bytes = zf.read(document_name)
+        total_uncompressed = sum(info.file_size for info in zf.infolist())
+        if total_uncompressed > MAX_UNCOMPRESSED_SIZE:
+            raise ValueError("Fade In archive uncompressed size exceeds limit")
+        doc_info = zf.getinfo(document_name)
+        if doc_info.file_size > MAX_UNCOMPRESSED_SIZE:
+            raise ValueError("Fade In document.xml exceeds uncompressed size limit")
+        with zf.open(doc_info) as doc_stream:
+            xml_bytes = doc_stream.read(MAX_UNCOMPRESSED_SIZE + 1)
+        if len(xml_bytes) > MAX_UNCOMPRESSED_SIZE:
+            raise ValueError("Fade In document.xml exceeds uncompressed size limit")
+
+    upper_bytes = xml_bytes.replace(b"\x00", b"").upper()
+    if b"<!DOCTYPE" in upper_bytes or b"<!ENTITY" in upper_bytes:
+        raise ValueError("Fade In XML containing DOCTYPE or ENTITY declarations is not allowed")
 
     root = ET.fromstring(xml_bytes)
     paragraphs_el = root.find("paragraphs")

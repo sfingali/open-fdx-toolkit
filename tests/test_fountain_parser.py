@@ -228,7 +228,7 @@ def test_sample_fountain_ground_truth():
     scenes = parse_fountain(text)
 
     # The canonical 03-18-26b fountain has 278 numbered scenes.  The FDX
-    # ground-truth export in /opt/data/home/projects/the-sample/drafts has the
+    # ground-truth export (when supplied via SAMPLE_FDX) has the
     # same count; the single un-numbered INT/EXT line in the fountain is an
     # action paragraph in the FDX and is therefore parsed as action here.
     assert len(scenes) == 278
@@ -270,3 +270,24 @@ def test_sample_fountain_ground_truth():
         assert len(scenes) == len(fdx_scenes)
         assert [s.scene_number for s in scenes] == [s.scene_number for s in fdx_scenes]
         assert [s.slugline for s in scenes] == [s.slugline for s in fdx_scenes]
+
+
+def test_alphanumeric_scene_numbers():
+    scenes = parse_fountain(
+        "INT. ROOM - DAY #12A#\n"
+        "\n"
+        "Action one.\n"
+        "\n"
+        "EXT. STREET - NIGHT #A1#\n"
+        "\n"
+        "Action two.\n"
+        "\n"
+        "INT. HALL - DAY #10.2#\n"
+        "\n"
+        "Action three.\n"
+    )
+    assert [(s.scene_number, s.scene_number_source, s.slugline) for s in scenes] == [
+        ("12A", "script", "INT. ROOM - DAY"),
+        ("A1", "script", "EXT. STREET - NIGHT"),
+        ("10.2", "script", "INT. HALL - DAY"),
+    ]

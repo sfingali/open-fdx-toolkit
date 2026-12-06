@@ -1,7 +1,7 @@
 """Tests for FDX builder."""
 
-from fdx_builder import FDXDocument, Scene, Paragraph, SceneProperties, scene_from_parsed
-from fdx_parser import parse_fdx
+from fdx_builder import FDXDocument, Paragraph, Scene, SceneProperties, scene_from_parsed
+from fdx_parser import DualDialoguePair, ScriptNote, parse_fdx
 
 
 class TestBuilder:
@@ -119,3 +119,55 @@ class TestBuilder:
         assert "ANNA" in xml
         assert "(angry)" in xml
         assert "No." in xml
+
+    def test_scene_heading_emits_paragraph_number(self):
+        doc = FDXDocument()
+        doc.add_scene(Scene(heading="INT. KITCHEN - DAY", number="12A"))
+        xml = doc.to_xml()
+        assert '<Paragraph Type="Scene Heading" Number="12A">' in xml
+        reparsed = parse_fdx(xml)
+        assert reparsed[0].scene_number == "12A"
+        assert reparsed[0].scene_number_source == "script"
+
+    def test_document_title_honored(self):
+        doc = FDXDocument(title="The Great Script")
+        doc.add_scene(Scene(heading="INT. ROOM - DAY", number="1"))
+        xml = doc.to_xml()
+        assert "<TitlePage>" in xml
+        assert "The Great Script" in xml
+        reparsed = parse_fdx(xml)
+        assert len(reparsed) == 1
+        assert reparsed[0].slugline == "INT. ROOM - DAY"
+
+    def test_roundtrip_synopsis_script_notes_and_dual_dialogue(self):
+        doc = FDXDocument(title="Extras Test")
+        doc.add_scene(Scene(
+            heading="INT. STUDIO - NIGHT",
+            number="4B",
+            synopsis="Alex and Claire argue simultaneously.",
+            script_notes=[ScriptNote(name="Director", text="Keep pacing tight.", author="SF")],
+            paragraphs=[Paragraph("Action", "Microphones hum.")],
+            dual_dialogue_pairs=[
+                DualDialoguePair("ALEX", "Wait a second.", "CLAIRE", "Not a chance.")
+            ],
+        ))
+        xml = doc.to_xml()
+        reparsed = parse_fdx(xml)
+        assert len(reparsed) == 1
+        s = reparsed[0]
+        assert s.scene_number == "4B"
+        assert s.synopsis == "Alex and Claire argue simultaneously."
+        assert len(s.script_notes) == 1
+        assert s.script_notes[0].name == "Director"
+        assert s.script_notes[0].text == "Keep pacing tight."
+        assert s.has_dual_dialogue is True
+        assert len(s.dual_dialogue_pairs) == 1
+        assert s.dual_dialogue_pairs[0] == DualDialoguePair("ALEX", "Wait a second.", "CLAIRE", "Not a chance.")
+
+        # Also verify scene_from_parsed preserves extras cleanly
+        doc2 = FDXDocument()
+        doc2.add_scene(scene_from_parsed(s))
+        reparsed2 = parse_fdx(doc2.to_xml())
+        assert reparsed2[0].synopsis == s.synopsis
+        assert reparsed2[0].script_notes[0].text == "Keep pacing tight."
+        assert reparsed2[0].dual_dialogue_pairs == s.dual_dialogue_pairs

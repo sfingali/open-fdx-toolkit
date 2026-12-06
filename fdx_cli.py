@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import sys
+import xml.etree.ElementTree as ET
 
 from fdx_parser import parse_file
 
@@ -23,25 +25,25 @@ def main() -> None:
     try:
         scenes = parse_file(args.path)
     except FileNotFoundError:
-        print(f"Error: file not found: {args.path}")
-        return
-    except Exception as e:
-        print(f"Error parsing FDX: {e}")
-        return
+        print(f"Error: file not found: {args.path}", file=sys.stderr)
+        sys.exit(1)
+    except (ET.ParseError, ValueError, OSError) as e:
+        print(f"Error parsing FDX: {e}", file=sys.stderr)
+        sys.exit(1)
 
     print(f"Scenes: {len(scenes)}")
 
     if args.characters:
-        chars = sorted(set(
+        chars = sorted({
             c for s in scenes for c in s.characters
-        ))
+        })
         print(f"Characters: {len(chars)}")
         for c in chars:
             count = sum(1 for s in scenes if c in s.characters)
             print(f"  {c} ({count} scenes)")
 
     if args.locations:
-        locs = sorted(set(s.location for s in scenes if s.location))
+        locs = sorted({s.location for s in scenes if s.location})
         print(f"Locations: {len(locs)}")
         for loc in locs:
             count = sum(1 for s in scenes if s.location == loc)

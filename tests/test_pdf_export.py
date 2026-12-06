@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pdf_export import build_pdf, write_pdf, _wrap
+from pdf_export import _wrap, build_pdf, write_pdf
 
 SAMPLE_FDX = os.environ.get("SAMPLE_FDX", "")
 
@@ -21,7 +21,7 @@ class TestWrap:
 
     def test_long_wrap(self):
         lines = _wrap("word " * 60, 360.0)  # 360pt / 7.2 = 50 chars
-        assert all(len(l) <= 50 for l in lines)
+        assert all(len(ln) <= 50 for ln in lines)
         assert len(lines) > 1
 
     def test_empty(self):
@@ -43,7 +43,7 @@ class TestBuildPdf:
         tmp = "/tmp/_sample_export_test.pdf"
         write_pdf(tmp, scenes, title="the sample script")
         lines = extract_layout_lines(tmp)
-        extracted = " ".join(l.text.upper() for l in lines)
+        extracted = " ".join(ln.text.upper() for ln in lines)
         assert "INT. MASTER BEDROOM" in extracted
         assert "INT. KITCHEN" in extracted
         assert "EXT. SUBURBAN HOME" in extracted
@@ -61,7 +61,7 @@ class TestBuildPdf:
         from pdf_import import extract_layout_lines
 
         lines = extract_layout_lines(tmp)
-        extracted = " ".join(l.text.upper() for l in lines)
+        extracted = " ".join(ln.text.upper() for ln in lines)
         chars = {c for s in scenes for c in s.characters}
         missing = [c for c in chars if c.upper() not in extracted]
         assert not missing, f"chars missing from PDF: {missing}"
