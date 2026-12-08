@@ -63,8 +63,9 @@ for s in scenes:
 | `fdx_builder.py` | Build `.fdx` XML from Python — roundtrip support |
 | `fountain_parser.py` | Parse Fountain (`.fountain`) → same dataclasses |
 | `fountain_builder.py` | Serialize dataclasses → Fountain markup |
-| `fadein_parser.py` | Parse `.fadein` (ZIP + OSF XML) → dataclasses |
+| `fadein_parser.py` | Parse `.fadein` (ZIP + OSF XML) → dataclasses + revision/A-page metadata |
 | `fadein_builder.py` | Build `.fadein` ZIP from dataclasses |
+| `fadein_splice.py` | Non-destructive `.fadein` splice editing, sides/subset extraction, and package validation |
 | `pdf_import.py` | Extract screenplay structure from text-layer PDFs (layout-based) |
 | `pdf_export.py` | Render dataclasses → professionally formatted screenplay PDF |
 | `txt_import.py` | Classify plain-text screenplays (heuristics) |
@@ -118,7 +119,8 @@ includes synthetic round-trip tests that run anywhere.
   (stdlib only). PDF support needs `pymupdf` (`pip install "open-fdx-toolkit[pdf]"`).
 - PDF import works on text-layer PDFs (Final Draft / Fade In exports).
   Scanned PDFs need OCR first — see the `ocr-and-documents` skill.
-- `.fadein` files are ZIP archives wrapping an `document.xml` in Fade In's
-  Open Screenplay Format (OSF).
-- Scene numbers travel as trailing `#N#` on scene headings (Fountain and
-  Fade In conventions).
+- `.fadein` files are ZIP archives wrapping `document.xml` in Fade In's
+  Open Screenplay Format (OSF). See [`FADEIN_SPEC.md`](FADEIN_SPEC.md) and
+  [`FDX_SPEC.md`](FDX_SPEC.md) for reverse-engineered format specifications.
+- Scene numbers live in `<para number="…">` in `.fadein` files and travel as
+  trailing `#N#` on scene headings in Fountain.

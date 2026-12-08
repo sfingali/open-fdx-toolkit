@@ -77,6 +77,7 @@ class ParsedScene:
     synopsis: str = ""
     script_notes: list[ScriptNote] = field(default_factory=list)
     story_date_marker: str | None = None
+    omitted: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -113,6 +114,7 @@ class ParsedScene:
                 for s in self.script_notes
             ],
             "story_date_marker": self.story_date_marker,
+            "omitted": self.omitted,
         }
 
 

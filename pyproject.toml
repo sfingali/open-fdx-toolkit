@@ -32,7 +32,7 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["fdx_parser", "fdx_builder", "fdx_cli", "fadein_parser", "fadein_builder", "fountain_parser", "fountain_builder", "pdf_import", "pdf_export", "txt_import", "script_cli"]
+py-modules = ["fdx_parser", "fdx_builder", "fdx_cli", "fadein_parser", "fadein_builder", "fadein_splice", "fountain_parser", "fountain_builder", "pdf_import", "pdf_export", "txt_import", "script_cli"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

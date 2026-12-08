@@ -652,6 +652,7 @@ synopses, lyrics, and script notes. Submit test fixtures as a PR.
 
 ## 11. See Also
 
+- [`FADEIN_SPEC.md`](FADEIN_SPEC.md) — Reverse-engineered Fade In (`.fadein`) package, revision, A-page, and splice-editing specification
 - [Final Draft](https://www.finaldraft.com/)
 - [Fountain](https://fountain.io/) — plain-text screenplay format
 - [open-moviemagic-toolkit](https://github.com/sfingali/open-moviemagic-toolkit) — MMS schedule format toolkit. Companion project for the full pre-production pipeline.

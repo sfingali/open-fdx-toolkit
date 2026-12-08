@@ -303,3 +303,150 @@ class TestSecurityGuards:
         monkeypatch.setattr(fadein_parser, "MAX_UNCOMPRESSED_SIZE", 32)
         with pytest.raises(ValueError, match="exceeds"):
             parse_fadein_bytes(data)
+
+
+class TestFadeInSpecFeatures:
+    """Tests for omitted scenes, metadata extraction, and splice/subset/validation."""
+
+    def _rich_package(self) -> bytes:
+        doc = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<document type="Open Screenplay Format document" version="30">\n'
+            '<info uuid="u-1" draft_uuid="d-1" pagecount="12"/>\n'
+            '<settings page_width="2159" page_height="2794" pages_locked="true" '
+            'revision="3" revision_mode="true"/>\n'
+            '<fadein_settings saved_with="5.0.15.1057" last_position="42"/>\n'
+            '<styles><style name="Scene Heading" builtin="1" basestyle="Normal Text"/></styles>\n'
+            '<paragraphs>\n'
+            '<para number="1" page_number="1"><style basestyle="Scene Heading"/>'
+            '<text>INT. OFFICE - DAY</text></para>\n'
+            '<para page_number="1"><style basestyle="Action"/>'
+            '<text>Alex types. </text><text revision="2">Fast.</text>'
+            '<marks><mark at="16" revision="2"/></marks></para>\n'
+            '<para number="2" omitted="1"><style basestyle="Scene Heading"/>'
+            '<text>EXT. STREET - NIGHT</text></para>\n'
+            '<para number="3"><style basestyle="Scene Heading"/>'
+            '<text>OMITTED</text></para>\n'
+            '<para><style basestyle="Scene Heading"/>'
+            '<text>INT. ROOF - NIGHT</text></para>\n'
+            '<para><style basestyle="Character"/><text>ALEX</text></para>\n'
+            '<para><style basestyle="Parenthetical"/><text>quietly</text></para>\n'
+            '<para><style basestyle="Dialogue"/><text>Done.</text><text/></para>\n'
+            '</paragraphs>\n'
+            '<titlepage>\n'
+            '<para bookmark="Draft"><style basestyle="Normal Text" align="center"/>'
+            '<text bold="1">YELLOW PAGES (XX): 11-23-26</text></para>\n'
+            '</titlepage>\n'
+            '<a_pages><a_page page_number="11A" revision="3"/></a_pages>\n'
+            '<lists>\n'
+            '<revision_colors>\n'
+            '<revision_color name="Pink" index="2" color_name="Pink" color_index="2" mark="*"/>\n'
+            '<revision_color name="Yellow" index="3" color_name="Yellow" color_index="3" mark="*"/>\n'
+            '</revision_colors>\n'
+            '</lists>\n'
+            '</document>\n'
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("document.xml", doc)
+            zf.writestr("logo_hash_abc", b"\x89PNG\r\n\x1a\nFAKE_LOGO_BYTES")
+        return buf.getvalue()
+
+    def test_omitted_scene_detection_both_conventions(self):
+        scenes = parse_fadein_bytes(self._rich_package())
+        assert [(s.scene_number, s.omitted) for s in scenes] == [
+            ("1", False),
+            ("2", True),
+            ("3", True),
+            ("4", False),
+        ]
+        assert scenes[1].to_dict()["omitted"] is True
+
+    def test_parse_fadein_metadata(self):
+        from fadein_parser import parse_fadein_metadata
+
+        meta = parse_fadein_metadata(self._rich_package())
+        assert meta.info["pagecount"] == "12"
+        assert meta.settings["pages_locked"] == "true"
+        assert meta.fadein_settings["saved_with"] == "5.0.15.1057"
+        assert len(meta.titlepage) == 1
+        assert meta.titlepage[0]["bookmark"] == "Draft"
+        assert "YELLOW PAGES" in meta.titlepage[0]["text"]
+        assert [(a.page_number, a.revision) for a in meta.a_pages] == [("11A", "3")]
+        assert [rc.name for rc in meta.revision_colors] == ["Pink", "Yellow"]
+        assert meta.revision_levels_used == {"2"}
+        assert len(meta.marks) == 1
+        assert meta.marks[0].at == 16 and meta.marks[0].revision == "2"
+        assert meta.omitted_convention == "mixed"
+
+    def test_splice_preserves_binary_members_and_validates(self, tmp_path):
+        from fadein_splice import (
+            body_spans,
+            pnum,
+            pstyle,
+            ptext,
+            splice_package,
+            split_document,
+            validate_package,
+        )
+
+        src = self._rich_package()
+        assert validate_package(src) == []
+
+        with zipfile.ZipFile(io.BytesIO(src)) as zf:
+            doc = zf.read("document.xml").decode("utf-8")
+
+        head, body, tail = split_document(doc)
+        paras, prefix, sep, suffix = body_spans(body)
+        assert prefix + sep.join(paras) + suffix == body
+        assert pstyle(paras[0]) == "Scene Heading"
+        assert pnum(paras[0]) == "1"
+        assert ptext(paras[7]) == "Done."  # handles self-closing <text/>
+
+        paras[7] = paras[7].replace("Done.", "All done.")
+        new_doc = head + prefix + sep.join(paras) + suffix + tail
+        out_path = tmp_path / "edited.fadein"
+        out_bytes = splice_package(src, new_doc, dst_path=out_path)
+
+        assert out_path.read_bytes() == out_bytes
+        assert validate_package(out_bytes, source_data=src) == []
+        with zipfile.ZipFile(io.BytesIO(out_bytes)) as zf:
+            assert zf.read("logo_hash_abc") == b"\x89PNG\r\n\x1a\nFAKE_LOGO_BYTES"
+
+    def test_extract_subset_pins_headings_and_keeps_members(self):
+        from fadein_splice import extract_subset, validate_package
+
+        src = self._rich_package()
+        subset = extract_subset(src, {"4"})
+        assert validate_package(subset, source_data=src) == []
+
+        scenes = parse_fadein_bytes(subset)
+        assert len(scenes) == 1
+        assert scenes[0].scene_number == "4"
+        assert scenes[0].scene_number_source == "script"
+        assert scenes[0].slugline == "INT. ROOF - NIGHT"
+        with zipfile.ZipFile(io.BytesIO(subset)) as zf:
+            assert zf.read("logo_hash_abc") == b"\x89PNG\r\n\x1a\nFAKE_LOGO_BYTES"
+
+    def test_validate_package_catches_spec_violations(self):
+        from fadein_splice import splice_package, validate_package
+
+        src = self._rich_package()
+        with zipfile.ZipFile(io.BytesIO(src)) as zf:
+            doc = zf.read("document.xml").decode("utf-8")
+
+        bad_doc = (
+            doc.replace('revision="2"', 'revision="99"')
+            .replace('at="16"', 'at="999"')
+            .replace('<text>quietly</text>', '<text>(quietly)</text>')
+            .replace('<text>ALEX</text>', '<text>ALEX (CONT\'D)</text>')
+            .replace('number="3"', 'number="1"')
+        )
+        bad_pkg = splice_package(src, bad_doc)
+        errs = validate_package(bad_pkg, source_data=src)
+        joined = "\n".join(errs)
+        assert "not in <revision_colors>" in joined
+        assert "out of bounds" in joined
+        assert "Duplicate pinned scene number: 1" in joined
+        assert "outer parentheses" in joined
+        assert "(CONT'D)" in joined
